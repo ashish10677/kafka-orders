@@ -1,0 +1,1 @@
+# Project: Kafka + Avro with Go — A Hands-On Learning Journey
