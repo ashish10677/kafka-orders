@@ -1,27 +1,43 @@
 package main
 
 import (
-	"encoding/binary"
 	"log"
-	"os"
 
 	"github.com/confluentinc/confluent-kafka-go/v2/kafka"
-	"github.com/linkedin/goavro/v2"
+	"github.com/confluentinc/confluent-kafka-go/v2/schemaregistry"
+	"github.com/confluentinc/confluent-kafka-go/v2/schemaregistry/serde"
+	"github.com/confluentinc/confluent-kafka-go/v2/schemaregistry/serde/avrov2"
 )
 
-const (
-	SCHEMA_FILE = "schemas/order.avsc"
-)
+func GetSchemaRegistryClient(url string) (schemaregistry.Client, error) {
+	return schemaregistry.NewClient(schemaregistry.NewConfig(url))
+}
+
+func GetAvroSerialzier(client schemaregistry.Client) (*avrov2.Serializer, error) {
+	return avrov2.NewSerializer(client, serde.ValueSerde, avrov2.NewSerializerConfig())
+}
 
 func main() {
-	topic := "orders"
-	schemaString, err := os.ReadFile(SCHEMA_FILE)
+	schemaRegistryClient, err := GetSchemaRegistryClient("http://localhost:8081")
 	if err != nil {
-		log.Fatalln(err)
+		log.Fatalf("error: schema registry client: %v", err)
 	}
-	codec, err := goavro.NewCodec(string(schemaString))
+
+	serializer, err := GetAvroSerialzier(schemaRegistryClient)
 	if err != nil {
-		log.Fatalln(err)
+		log.Fatalf("error: avro serializer: %v", err)
+	}
+
+	order := Order{
+		Id:       "1",
+		Item:     "Item-1",
+		Quantity: 10,
+		Price:    20.00,
+	}
+
+	payload, err := serializer.Serialize(topic, &order)
+	if err != nil {
+		log.Fatalf("error: serialize: %v", err)
 	}
 
 	prd, err := kafka.NewProducer(&kafka.ConfigMap{
@@ -33,29 +49,29 @@ func main() {
 		log.Fatalln(err)
 	}
 
-	order := map[string]interface{}{
-		"id":       "1",
-		"item":     "Item-1",
-		"quantity": 10,
-		"price":    20.00,
-	}
+	deliveryCh := make(chan kafka.Event, 10)
 
-	header := make([]byte, 5)
-	header[0] = 0x00
-	binary.BigEndian.PutUint32(header[1:], 1)
-
-	bin, err := codec.BinaryFromNative(nil, order)
-	if err != nil {
-		log.Fatalln(err)
-	}
-	payload := append(header, bin...)
-
-	prd.Produce(&kafka.Message{
+	err = prd.Produce(&kafka.Message{
 		TopicPartition: kafka.TopicPartition{
 			Topic:     &topic,
 			Partition: kafka.PartitionAny,
 		},
 		Value: payload,
-	}, nil)
+	}, deliveryCh)
+	if err != nil {
+		log.Fatalln(err)
+	}
+	defer prd.Close()
 	prd.Flush(5000)
+
+	val := <-deliveryCh
+	m := val.(*kafka.Message)
+	if m.TopicPartition.Error != nil {
+		log.Printf("Delivery failed: %v", m.TopicPartition.Error)
+	} else {
+		log.Printf("Delivered message to topic %s [%d] at offset %v",
+			*m.TopicPartition.Topic,
+			m.TopicPartition.Partition,
+			m.TopicPartition.Offset)
+	}
 }
