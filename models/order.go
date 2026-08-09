@@ -1,6 +1,6 @@
-package main
+package models
 
-var topic = "orders"
+var Topic = "orders"
 
 type Order struct {
 	Id       string  `avro:"id"`

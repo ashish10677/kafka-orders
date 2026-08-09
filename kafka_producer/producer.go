@@ -1,24 +1,23 @@
-package main
+package producer
 
 import (
 	"log"
+	"time"
 
+	"github.com/ashish10677/kafka-avro/internal"
+	"github.com/ashish10677/kafka-avro/models"
 	"github.com/confluentinc/confluent-kafka-go/v2/kafka"
 	"github.com/confluentinc/confluent-kafka-go/v2/schemaregistry"
 	"github.com/confluentinc/confluent-kafka-go/v2/schemaregistry/serde"
 	"github.com/confluentinc/confluent-kafka-go/v2/schemaregistry/serde/avrov2"
 )
 
-func GetSchemaRegistryClient(url string) (schemaregistry.Client, error) {
-	return schemaregistry.NewClient(schemaregistry.NewConfig(url))
-}
-
 func GetAvroSerialzier(client schemaregistry.Client) (*avrov2.Serializer, error) {
 	return avrov2.NewSerializer(client, serde.ValueSerde, avrov2.NewSerializerConfig())
 }
 
-func main() {
-	schemaRegistryClient, err := GetSchemaRegistryClient("http://localhost:8081")
+func Produce() {
+	schemaRegistryClient, err := internal.GetSchemaRegistryClient()
 	if err != nil {
 		log.Fatalf("error: schema registry client: %v", err)
 	}
@@ -28,20 +27,20 @@ func main() {
 		log.Fatalf("error: avro serializer: %v", err)
 	}
 
-	order := Order{
-		Id:       "1",
+	order := models.Order{
+		Id:       time.Now().Format("2006-01-02 15:04:05"),
 		Item:     "Item-1",
 		Quantity: 10,
 		Price:    20.00,
 	}
 
-	payload, err := serializer.Serialize(topic, &order)
+	payload, err := serializer.Serialize(models.Topic, &order)
 	if err != nil {
 		log.Fatalf("error: serialize: %v", err)
 	}
 
 	prd, err := kafka.NewProducer(&kafka.ConfigMap{
-		"bootstrap.servers": "localhost:29092",
+		"bootstrap.servers": internal.BootstrapServers,
 		"client.id":         "orderProducer",
 		"acks":              "all",
 	})
@@ -53,7 +52,7 @@ func main() {
 
 	err = prd.Produce(&kafka.Message{
 		TopicPartition: kafka.TopicPartition{
-			Topic:     &topic,
+			Topic:     &models.Topic,
 			Partition: kafka.PartitionAny,
 		},
 		Value: payload,
@@ -62,7 +61,7 @@ func main() {
 		log.Fatalln(err)
 	}
 	defer prd.Close()
-	prd.Flush(5000)
+	prd.Flush(internal.Timeout)
 
 	val := <-deliveryCh
 	m := val.(*kafka.Message)
