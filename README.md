@@ -92,7 +92,7 @@ The producer connects to the host listener on `localhost:29092`, derives and reg
 - [x] Local infrastructure (Kafka + Schema Registry + Kafka UI via Compose)
 - [x] Avro `Order` schema
 - [x] Avro producer with Schema Registry integration
-- [ ] Consumer with `avrov2` deserialization, consumer groups, and offset management
+- [x] Consumer with `avrov2` deserialization, consumer groups, and offset management
 - [ ] Idempotent processing (producer idempotence + consumer-side dedup on `order.id`)
 - [ ] Schema evolution with compatibility checks
 - [ ] Persistent volumes for durable topics & schemas
